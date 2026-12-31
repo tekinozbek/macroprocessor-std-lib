@@ -33,6 +33,12 @@ def meet(name):
 output.green["signal-yellow"] = 1
 heard = []
 on_receive(lambda msg: heard.append(msg))
+# many names nobody sends to, and two functions for a name that also has a wait_receive
+for i in range(20):
+    on_receive(lambda msg: heard.append(msg), name="other" + str(i))
+order = []
+on_receive(lambda msg: order.append(1), name="test")
+on_receive(lambda msg: order.append(2), name="test")
 for name in ["mall", "hi-everyone", "both"]:
     meet(name)
 
@@ -49,4 +55,5 @@ eq(answers("b", None, 2), [["both, everyone", "b"], ["everyone", "b"], None], "t
 eq(answers("c", "both", 1), [["both, name", "c"], None], "to a processor with both")
 eq(answers("d", "Mall", 0), [None], "to a name nobody has")
 eq(heard, [], "nobody hears itself")
+eq(len(order) >= 8 and order == [1, 2] * (len(order) // 2), True, "two functions for a name")
 finish()

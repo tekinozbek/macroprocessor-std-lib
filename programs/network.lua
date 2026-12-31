@@ -170,9 +170,9 @@ def send(msg, to=None, wire="red"):
 # Use both lines to get both. f must take the message, also if it isn't used.
 # Like all handlers, f can't wait. A processor never gets its own messages.
 def on_receive(f, name=None, wire="red"):
-    if type(f) not in ("function", "builtin_function"):
+    if not type(f).endswith("function"): # (or "builtin_function")
         _fail(f"on_receive: the first argument must be a function, not {repr(f)}")
-    _station(wire)["handlers"].append((f, _address(name)))
+    _station(wire)["handlers"].setdefault(_address(name), []).append(f)
 
 # Waits for the next message and gives it back: one to everyone, or with a name
 # only one to that name.
@@ -193,9 +193,8 @@ def wait_receive(name=None, timeout=None, wire="red"):
     st = _station(wire)
     key = _address(name)
     if key not in st["boxes"]:
-        new = []
-        st["boxes"][key] = new
-        st["handlers"].append((lambda msg: _keep(st, new, msg), key))
+        new = st["boxes"].setdefault(key, [])
+        st["handlers"].setdefault(key, []).append(lambda msg: _keep(st, new, msg))
     box = st["boxes"][key]
     wait_until(lambda: box, timeout=timeout)
     return box.pop(0) if box else None
@@ -223,7 +222,7 @@ def _station(wire, names=None):
         return _stations[wire]
     red = wire == "red"
     st = {"red": red, "in": ref(input.red) if red else ref(input.green), "out": ref(output.red) if red else ref(output.green),
-        "shared": names is not None, "queue": [], "handlers": [], "boxes": {}, "lost": False, "seen": [], "parts": {}, "frame": {}, "mine": 0, "mine_end": 0, "part": 0, "pumping": False, "sending": False, "since": 0, "next": 0, "window": 1,
+        "shared": names is not None, "queue": [], "handlers": {}, "boxes": {}, "lost": False, "seen": [], "parts": {}, "frame": {}, "mine": 0, "mine_end": 0, "part": 0, "pumping": False, "sending": False, "since": 0, "next": 0, "window": 1,
         "busy": 0, "busy_since": None, "waiting": None, "stuck": 0, "warned": False}
     if names is None:
         names = [_ID, _CHECK, _TO, _BUSY] + _SLOTS
@@ -502,8 +501,15 @@ def _got_frame(st, id, frame, fs):
         return
     _deliver(st, id, frame, fs)
 
+# Gives a new list, because a function that is called can add more. With no
+# function or one, this takes the same steps as in 0.1.0, to keep the timing.
 def _handlers(st, to):
-    return [f for f, name in st["handlers"] if to == name]
+    if not st["handlers"]:
+        return []
+    names = st["handlers"]
+    if to in names:
+        return list(names[to])
+    return []
 
 # msg: the words, or a dict for a whole wire. Each function gets its own copy.
 def _deliver(st, id, msg, fs):

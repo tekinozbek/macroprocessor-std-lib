@@ -268,6 +268,61 @@ test("network: a message to a name", function()
   eq(t.log(5), "mall 1\ntrain {'coal': 7}")
 end)
 
+test("network: listening to many other names doesn't make a message slower", function()
+  for _, head in ipairs({ IMPORT, ONE }) do
+    local function ticks(names)
+      local t = network({ head .. "wait(1500)\nsend('a', to='me')\nsend('b', to='me')\n",
+        head .. "for i in range(" .. names .. "): on_receive(print, name='other' + str(i))\n"
+          .. "on_receive(lambda m: print(m, tick()), name='me')\n" })
+      t.tick(2200)
+      return t.log(2)
+    end
+    local alone = ticks(0)
+    assert(alone:find("^a %d+\nb %d+$"), alone)
+    eq(ticks(60), alone)
+  end
+end)
+
+test("network: several functions for one name are called in order, and one added meanwhile gets the next message", function()
+  for _, head in ipairs({ IMPORT, ONE }) do
+    for _, name in ipairs({ "", ", name='me'" }) do
+      local t = network({ head .. "send([1]" .. name:gsub("name", "to") .. ")\nwait(300)\nsend([2]" .. name:gsub("name", "to") .. ")\n",
+        head .. "def third(m): print('third', m)\ndef first(m):\n    print('first', m)\n    if m == [1]: on_receive(third" .. name .. ")\n    m.append(0)\n"
+          .. "def second(m): print('second', m)\non_receive(first" .. name .. ")\non_receive(second" .. name .. ")\non_receive(second" .. name .. ")\n" })
+      t.tick(900)
+      eq(t.log(2), "first [1]\nsecond [1]\nsecond [1]\nfirst [2]\nsecond [2]\nsecond [2]\nthird [2]")
+    end
+  end
+  -- a whole wire
+  local t = network({ IMPORT .. "wait(100)\nsend(input.green)\nwait(300)\nsend(input.green)\n",
+    IMPORT .. "added = []\ndef third(m): print('third')\ndef first(m):\n    print('first')\n"
+      .. "    if not added:\n        added.append(1)\n        on_receive(third)\non_receive(first)\non_receive(first)\n" })
+  t.noise(nil, { { "item", "coal", 7 } })
+  t.tick(900)
+  eq(t.log(2), "first\nfirst\nfirst\nfirst\nthird")
+end)
+
+-- The steps are those of version 0.1.0. With more or fewer, programs that players have get another timing.
+test("network: programs with no function or one take the same steps as in 0.1.0", function()
+  local w = world()
+  local compiler, vm_mod = w.require("script.compiler"), w.require("script.vm")
+  local function resolve(name) return "virtual:" .. name .. "@normal", { type = "virtual", name = name, quality = "normal" } end
+  local host = { now = 0, tick = function() return 0 end, read = function() return 0 end, read_all = function() return {} end, resolve = resolve }
+  local function steps(src)
+    local vm = vm_mod.new(assert(compiler.compile(PROGRAMS.network.source .. "\ndef take(m): pass\n" .. src .. "halt()\n", resolve)))
+    local n = vm_mod.run(vm, host, 1e6)
+    eq(vm.status, "halted", tostring(vm.error))
+    return n
+  end
+  local one = "on_receive(take)\n"
+  for _, c in ipairs({ { "", "_handlers(st, 0)", 11 }, { one, "_handlers(st, 0)", 22 }, { one, "_handlers(st, 5)", 19 },
+      { "", "on_receive(take)", 44 }, { "", "on_receive(print, name='a')", 70 }, { one, "on_receive(take, name='a')", 70 },
+      { "", "wait_receive(timeout=0)", 75 }, { "wait_receive(timeout=0)\n", "wait_receive(timeout=0)", 57 } }) do
+    local before = "st = _station('red')\n" .. c[1]
+    eq(steps(before .. c[2] .. "\n") - steps(before), c[3], c[1] .. c[2])
+  end
+end)
+
 test("network: question and answer on one wire, and on the green wire", function()
   for _, wire in ipairs({ "red", "green" }) do
     local k = ", wire='" .. wire .. "')\n"
