@@ -24,6 +24,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: macroprocessor-std-lib
+          fetch-depth: 0 # with the release tags: the tests compare this code with the released versions
       - uses: actions/checkout@v7
         with:
           repository: tekinozbek/macroprocessor

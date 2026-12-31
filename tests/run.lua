@@ -659,12 +659,19 @@ end)
 
 test("the messages on the wire have not changed", function()
   local t = network({ IMPORT .. "import std.network\nstd.network._random[0] = 5\nsend({'iron-plate': 500, 'on': [True, None, 1.5, (2,)]}, to='mall')\n" })
-  repeat t.tick(1) until t.w.network(t.e[1], "output_red"):find("signal-clock", 1, true)
+  local function wait_for(name)
+    for _ = 1, 1000 do
+      t.tick(1)
+      if t.w.network(t.e[1], "output_red"):find(name, 1, true) then return end
+    end
+    error("no " .. name .. " on the wire")
+  end
+  wait_for("signal-clock")
   eq(t.w.network(t.e[1], "output_red"), "signal-A=145 signal-B=22 signal-C=83 signal-D=1769107310 signal-E=762342497 signal-F=1952776192 signal-G=1 "
     .. "signal-H=500 signal-I=19 signal-J=1869479936 signal-K=36 signal-L=16 signal-N=26 signal-O=825111808 signal-P=13 "
     .. "signal-Q=1 signal-R=2 signal-clock=249542304 signal-map-marker=-866050913 signal-number-sign=-1764163535")
   t = network({ SHARED .. "import std.network\nstd.network._random[0] = 5\nsend('hello', to='mall')\n" })
-  repeat t.tick(1) until t.w.network(t.e[1], "output_red"):find("signal-A", 1, true)
+  wait_for("signal-A")
   eq(t.w.network(t.e[1], "output_red"), "signal-A=249542304 signal-B=303281829 signal-C=-866050913 signal-E=131 signal-F=43 signal-G=1751477356 signal-H=1862270976")
   t = network({ ONE .. "import std.network\nstd.network._random[0] = 5\nsend('hello', to='mall')\n", ONE_GET })
   local seen, last = {}, nil
@@ -680,6 +687,132 @@ test("the messages on the wire have not changed", function()
     for i = 1, #name do sum = (sum * 31 + name:byte(i)) % 1000003 end
   end
   eq(n .. " " .. sum, "100 858295")
+end)
+
+-- Everything that is on the wire, also from the receivers, one line for each change.
+test("whole wires, long messages and the answers of receivers have not changed", function()
+  local SEED = "import std.network\nstd.network._random[0] = 5\n"
+  local SIX = "from std.network import send, on_receive, use_signals\nuse_signals(['signal-red', 'A', 'B', 'C', 'D', 'E'])\n"
+  local MALL = "on_receive(lambda m: print(sorted(m.items()) if type(m) == 'dict' else m), name='mall')\n"
+  local function check(sources, green, ticks, message, want)
+    local t = network(sources)
+    t.noise({}, green)
+    local seen, last = {}, "nothing"
+    for _ = 1, ticks do
+      t.tick(1)
+      local now = t.w.network(t.e[1], "output_red"):gsub("signal%-", "")
+      if now == "" then now = "nothing" end
+      if now ~= last then seen[#seen + 1] = now last = now end
+    end
+    eq(t.log(2), message)
+    eq(table.concat(seen, "\n"), want)
+  end
+  -- a whole wire: a negative number, and the signals as they are
+  check({ IMPORT .. SEED .. "send(input.green, to='mall')\n", IMPORT .. MALL },
+    { { "item", "coal", 7 }, { "virtual", "signal-A", -3 } }, 200, "[('coal', 7), ('signal-A', -3)]", [[
+hourglass=1
+nothing
+coal=7 A=-3 clock=-249542304 map-marker=-866050913 number-sign=-919098903
+coal=7 A=-3 clock=-249542304 hourglass=1 map-marker=-866050913 number-sign=-919098903
+coal=7 A=-3 clock=-249542304 map-marker=-866050913 number-sign=-919098903
+nothing]])
+  -- three frames on six signals
+  check({ SIX .. SEED .. "send('hello', to='mall')\n", SIX .. MALL }, {}, 300, "hello", [[
+D=1
+nothing
+A=249542304 B=-1103274201 C=-866050913 E=1 red=43
+A=249542304 B=-1103274201 C=-866050913 D=1 E=1 red=43
+A=249542304 B=-1103274201 C=-866050913 E=1 red=43
+A=249542304 B=-1103274201 C=-866050913 D=1 E=1 red=43
+A=249542304 B=-1103274201 C=-866050913 E=1 red=43
+A=249542305 B=-640662034 C=-866050913 E=257 red=1751477356
+A=249542305 B=-640662034 C=-866050913 D=1 E=257 red=1751477356
+A=249542305 B=-640662034 C=-866050913 E=257 red=1751477356
+A=249542306 B=628228889 C=-866050913 E=641 red=1862270976
+A=249542306 B=628228889 C=-866050913 D=1 E=641 red=1862270976
+A=249542306 B=628228889 C=-866050913 E=641 red=1862270976
+nothing]])
+  -- one signal, with two receivers of which only one has the name
+  check({ ONE .. SEED .. "send('hello', to='mall')\n", ONE .. MALL, ONE_GET }, {}, 300, "hello", [[
+A=67108864
+nothing
+A=983052
+A=3080204
+A=2166495
+A=69343
+A=177824
+A=2274976
+A=2304632
+A=207480
+A=274324
+A=2371476
+A=2477153
+A=380001
+A=400543
+A=2497695
+A=2555904
+A=458752
+A=524331
+A=2621483
+A=2713701
+A=616549
+A=683116
+A=2780268
+A=2846464
+A=749312
+A=786432
+A=137101312
+A=136314880
+A=69206016
+A=68157440
+A=1048576
+nothing]])
+end)
+
+-- The programs of released versions, from git. Processors keep them, so they must understand this version and
+-- the other way round.
+local function released()
+  local out = {}
+  local p = io.popen("git tag --list \"v*\"")
+  for tag in p:read("*a"):gmatch("v%d+%.%d+%.%d+") do
+    local f = io.popen("git show " .. tag .. ":programs/network.lua")
+    out[#out + 1] = { tag = tag, source = assert(load(f:read("*a"):gsub("\r\n", "\n"), tag, "t", {}))() }
+    f:close()
+  end
+  p:close()
+  assert(#out > 0, "no version tags: run `git fetch --tags`")
+  return out
+end
+test("this version and the released ones understand each other", function()
+  local MODES = { IMPORT, SHARED, ONE }
+  local VALUES = "[1, 'text', 2.5, None, True, (1, 2), {'a': [3]}, 'x' * 90]"
+  local function build(w, red, green, src, old)
+    local p, e = w.build({ player = 1, tags = { macroprocessor_source = src, macroprocessor_imports = old and { ["std.network"] = old } } })
+    assert(p.compile_error == nil, p.compile_error)
+    for _, side in ipairs({ "input", "output" }) do
+      w.wire(red, "red", e, side .. "_red")
+      w.wire(green, "green", e, side .. "_green")
+    end
+    eq(old == nil or w.storage.import_texts[p.import_ids["std.network"]] == old, true)
+    return p
+  end
+  for _, version in ipairs(released()) do
+    for i, head in ipairs(MODES) do
+      local w = world()
+      local red, green = w.constant({}), w.constant({ { "item", "coal", 7 } })
+      local procs = {}
+      for n, old in ipairs({ version.source, false }) do
+        -- both send, and print what the other one sends
+        procs[n] = build(w, red, green, head .. "on_receive(lambda m: print(m == " .. VALUES .. " or m))\nwait(20)\nsend(" .. VALUES
+          .. ")\nsend(input.green)\nsend('end')\n", old or nil)
+      end
+      w.tick(i == 3 and 6000 or 3000)
+      for n, p in ipairs(procs) do
+        local text = w.log(p)
+        assert(text:find("True\n{'coal': 7}\nend", 1, true), version.tag .. ", mode " .. i .. ", processor " .. n .. ":\n" .. text)
+      end
+    end
+  end
 end)
 
 test("a save keeps the queue and the receiver going", function()
