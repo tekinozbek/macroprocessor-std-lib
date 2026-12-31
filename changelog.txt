@@ -1,0 +1,11 @@
+---------------------------------------------------------------------------------------------------
+Version: 0.1.0
+Date: 2026-12-31
+  Features:
+    - Adds std.network to the list Library mods in every Macroprocessor. With it, Macroprocessors talk to
+      each other by radar, on one planet or between planets. Everyone on a channel can send and receive
+      on one wire.
+    - send sends a message to everyone, or only to the processors with a name. on_receive calls a function
+      for each message, and wait_receive waits for the next one, with a timeout.
+    - With use_signals you choose which signals the network uses, even only one, so that the radar can
+      carry other signals too.

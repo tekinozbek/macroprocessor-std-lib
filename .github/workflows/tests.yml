@@ -1,0 +1,55 @@
+# Runs the tests on every push: with the Lua of Factorio (5.2) and a newer one, and in headless Factorio.
+name: Tests
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # stops at the first error, in a pipe too
+    working-directory: macroprocessor-std-lib
+
+jobs:
+  lua:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        lua: ["5.2", "5.4"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: macroprocessor-std-lib
+      - uses: actions/checkout@v7
+        with:
+          repository: tekinozbek/macroprocessor
+          ref: experimental
+          path: macroprocessor
+      - run: sudo apt-get update && sudo apt-get install -y lua${{ matrix.lua }}
+      - run: lua${{ matrix.lua }} tests/run.lua
+  game:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: macroprocessor-std-lib
+      - uses: actions/checkout@v7
+        with:
+          repository: tekinozbek/macroprocessor
+          ref: experimental
+          path: macroprocessor
+      # The newest stable version, the one that players have, checked against the published checksum.
+      - name: Get headless Factorio
+        run: |
+          version=$(curl -fsSL --retry 3 https://factorio.com/api/latest-releases | jq -r .stable.headless)
+          file=factorio-headless_linux_$version.tar.xz
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o "$file" "https://factorio.com/get-download/$version/headless/linux64"
+          curl -fsSL --retry 3 https://www.factorio.com/download/sha256sums/ | grep " $file$" | sha256sum -c -
+          tar xf "$file"
+      - run: bash tests/game.sh "$RUNNER_TEMP/factorio/bin/x64/factorio"
