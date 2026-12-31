@@ -166,6 +166,7 @@ local IMPORT = "from std.network import send, on_receive\n"
 local GET = IMPORT .. "on_receive(lambda msg: print(repr(msg)))\n"
 local ONE = "from std.network import send, on_receive, use_signals\nuse_signals('A')\n"
 local ONE_GET = ONE .. "on_receive(lambda msg: print(repr(msg)))\n"
+local function has(text, want) assert(text:find(want, 1, true), "no \"" .. want .. "\" in:\n" .. text) end
 local function lines_of(text)
   local n, set = 0, {}
   for line in text:gmatch("[^\n]+") do n = n + 1 set[line] = (set[line] or 0) + 1 end
@@ -687,6 +688,59 @@ test("the messages on the wire have not changed", function()
     for i = 1, #name do sum = (sum * 31 + name:byte(i)) % 1000003 end
   end
   eq(n .. " " .. sum, "100 858295")
+end)
+
+-- The largest messages. Reading one needs a list with 3 words more, and a list can have 100000.
+do
+  -- a list of n numbers has 2 * n + 1 words. A text of 1 to 4 letters more has 2, 5 to 8 have 3
+  local function list(numbers, text) return "[7] * " .. numbers .. (text and " + ['" .. text .. "']" or "") end
+  local function budget(w) w.env.settings.global["macroprocessor-instructions-per-tick"].value = 1000 end
+  local READ = "on_receive(lambda m: print(len(m) if type(m) == 'list' else m, m[:49990] == [7] * 49990 if type(m) == 'list' else ''))\n"
+  test("the longest message arrives, and the next one too", function() -- 99997 words
+    local t = network({ IMPORT .. "m = " .. list(49998) .. "\nsend(m)\nwait_nonempty(input.green)\nsend('ok')\n", IMPORT .. READ })
+    budget(t.w)
+    for _ = 1, 60 do
+      t.tick(1000)
+      if t.log(2) ~= "" then break end
+    end
+    t.noise({}, { { "item", "coal", 1 } }) -- (now that it has been read)
+    t.tick(200)
+    eq(t.log(2), "49998 True\nok ")
+    t.tick(100)
+    eq(t.w.network(t.e[1], "output_red"), "", "nobody is busy")
+  end)
+  test("send refuses longer messages, and the others go on", function()
+    for _, m in ipairs({ list(49997, "abcde"), list(49998, "abcd"), list(49999), list(49998, "abcde") }) do -- 99998 to 100000 words
+      local t = network({ IMPORT .. "m = " .. m .. "\nsend('first')\nwait(100)\nsend(m)\n", IMPORT .. READ .. "wait(700)\nsend('ok')\n",
+        IMPORT .. READ })
+      budget(t.w)
+      t.tick(1500)
+      has(t.log(1), "send: the message is too long")
+      eq(t.log(2), "first ")
+      eq(t.log(3), "first \nok ")
+    end
+  end)
+end
+
+test("too long messages of version 0.1.0 are left out", function()
+  -- what 0.1.0 sent: the last frame of a message, after parts that have all the other words
+  for _, words in ipairs({ 99997, 99998, 99999, 100000, 100100 }) do
+    local w = world()
+    w.env.settings.global["macroprocessor-instructions-per-tick"].value = 1000
+    local p = w.build({ player = 1, source = IMPORT .. "from std.network import _got_frame, _station\n"
+      .. "def got(m): print(type(m), len(m))\non_receive(got)\nst = _station('red')\nwords = " .. words .. "\n"
+      .. "size = len(st['slots']) - 1\nlast = (words - 1) % size + 1\nn = (words - last) // size\n"
+      -- a text of a few letters, and then words that a reader skips
+      .. "st['parts'][65537] = [[7] * size for i in range(n)]\nst['parts'][65537][0][0:2] = [4 * 8 + 3, 1633837924]\n"
+      .. "_got_frame(st, 65537 + n, [last + 128 + 256 * n] + [7] * last, [got])\n"
+      .. "_got_frame(st, 655361, [1 + 1 + 128, 2 * 8 + 3, 1633837924], [got])\nprint('still here')\n" })
+    w.tick(3000)
+    local text = w.log(p)
+    assert(p.vm.status ~= "error", words .. ": " .. tostring(p.vm.error))
+    eq(text:find("str 4", 1, true) ~= nil, words <= 99997, words .. ": " .. text)
+    eq(text:find("left out a message", 1, true) ~= nil, words > 99997, words .. ": " .. text)
+    has(text, "str 2\nstill here")
+  end
 end)
 
 -- Everything that is on the wire, also from the receivers, one line for each change.

@@ -88,6 +88,7 @@ _SEEN_AFTER = 4     # ticks until a sender sees its own frame, by radar too
 _BUSY_LIMIT = 1200  # ticks to wait for a busy processor: it can be stopped
 _MAX_QUEUE = 50
 _MAX_DEPTH = 100    # lists, tuples and dicts inside each other in a message
+_MAX_WORDS = 99997  # in a message: _deliver adds 3, and a list can have 100000
 _stations = {}
 _unread = [False]   # whether the warning about a message was shown
 # random.seed() without a number makes each processor different, also when their
@@ -154,6 +155,8 @@ def send(msg, to=None, wire="red"):
     else:
         words = []
         _pack(msg, words)
+        if len(words) > _MAX_WORDS:
+            _fail("send: the message is too long. Split it")
         frames = _frames(st, id, words, to)
     _enqueue(st, id, frames)
 
@@ -479,6 +482,11 @@ def _got_frame(st, id, frame, fs):
             if len(parts) > 8:
                 parts.pop(parts.keys()[0])
             return
+        # (version 0.1.0 could send a few words too many. All frames but the last are full)
+        if n * (len(st["slots"]) - 1) + len(frame) > _MAX_WORDS:
+            parts.pop(first)
+            _left_out()
+            return
         words = []
         for part in parts.pop(first):
             words.extend(part)
@@ -506,12 +514,15 @@ def _deliver(st, id, msg, fs):
     at = [0, size + 1]
     value = _unpack(msg, at)
     if at[0] > size or value is None:
-        if not _unread[0]:
-            _unread[0] = True
-            print("std.network: left out a message that this processor can't read. Maybe its sender has a newer version")
+        _left_out()
         return
     for i in range(len(fs)):
         fs[i](value if i == 0 else _unpack(msg, [0, size + 1]))
+
+def _left_out():
+    if not _unread[0]:
+        _unread[0] = True
+        print("std.network: left out a message that this processor can't read. Maybe its sender has a newer version")
 
 # One signal: use_signals with a single name. The message goes piece by piece,
 # and the receivers confirm each one. All processors are added together on the
