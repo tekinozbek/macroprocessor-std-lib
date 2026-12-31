@@ -4,7 +4,7 @@
   "title": "Macroprocessor Standard Library (unstable)",
   "author": "Tekin Ozbek",
   "homepage": "https://github.com/tekinozbek/macroprocessor-std-lib",
-  "description": "Ready-made functions for your Macroprocessor programs. Adds a list of programs to the Library, which any program can import.",
+  "description": "A standard library implementation for Macroprocessor.",
   "factorio_version": "2.1",
   "dependencies": [
     "base >= 2.1",
