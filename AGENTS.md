@@ -62,7 +62,8 @@ in `locale/`. They all describe the same functions.
 ## Releasing
 
 Before the shared release steps, run `python tests/ingame/make_board.py`, then ask the user to run the in-game test
-board on the build:
+board on the build, in a save made for testing. The board sends on Universe channels (weapons and armor), which
+the radars in a normal save may use too.
 
 1. Paste `tests/ingame/blueprint.txt`, connect power (about 5 MW) and wait for the right-hand lamp to turn green.
 2. Paste `tests/ingame/blueprint_planets.txt` on two planets. Both lamps must turn green.

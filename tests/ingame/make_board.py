@@ -18,9 +18,10 @@ To use one: import it as a blueprint, paste it, and connect one of its poles to 
 the big board need about 5 MW. The programs are in the blueprint and start as soon as the processors
 are built. They import std.network from the mod in the game, so they test the build that is installed.
 
-The radars are in Universe mode, and every test has its own channel: a weapon or an armor, so that
-the board doesn't disturb a network of the player. Paste each board only once on a map (the one for
-planets twice), because two copies would disturb each other.
+The radars are in Universe mode, and every test has its own channel: a weapon or an armor. Those are
+normal channels, so a radar of the player on one of them hears the tests, and can disturb them. Use a save
+of its own for the board. Paste each board only once on a map (the one for planets twice), because two
+copies would disturb each other.
 
 Lines that start with "#@" in a test say what it needs:
     #@ channel ITEM                     the channel of its radars
@@ -163,6 +164,7 @@ def build_tests():
     board.wire(previous, OUTPUT_GREEN, summary, INPUT_GREEN)
     board.pole(x + 3.5, 1.5)
     return board.blueprint("Macroprocessor Standard Library test board",
+                           "Only for a test save: it sends on Universe channels that your radars may use (weapons and armor). "
                            "Paste, connect power, wait for the right-hand lamp. Green: all tests passed.")
 
 
@@ -173,6 +175,7 @@ def build_planets():
     board.lamp(0.5, p)
     board.pole(2.5, 0.5)
     return board.blueprint("Macroprocessor Standard Library test between planets",
+                           "Only for a test save: it sends on the Universe channel modular-armor. "
                            "Paste on two planets and connect power. Green: they hear each other.")
 
 
