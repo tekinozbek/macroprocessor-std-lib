@@ -101,12 +101,13 @@ random.seed(_after)
 
 # Makes the network use only these signals, so that the rest is free.
 #
-#   use_signals("ABCDEFGHIJ")                letters and digits
-#   use_signals(["signal-red", "A", ...])    or a list of names
+#   use_signals("ABCDEFGHIJ")        letters and digits, or a list of names:
+#   use_signals(["signal-red", "A", "B", "C", "D", "E"])
 #
-# Use 1 signal, or 6 or more. More are faster. With 1, up to 60 processors can
-# listen. Call it before the other functions, and with the same signals in all
-# processors. Processors with other signals are a network of their own.
+# Use 1 signal, or 6 or more. More are faster, up to 124. With 1, up to 60
+# processors can listen. Call it before the other functions, and with the same
+# signals in all processors. Processors with other signals are a network of
+# their own.
 def use_signals(signals, wire="red"):
     if wire in _stations:
         _fail("use_signals: call it before send, on_receive and wait_receive")
@@ -125,12 +126,13 @@ def use_signals(signals, wire="red"):
 #
 # A message is a number, text, True, False, or a list, tuple or dict of them.
 # None can be in a list or dict, but not alone. send doesn't wait until the
-# message is out: that happens when the wire is free. At most 50 can wait, then
-# the oldest one that isn't being sent is lost.
+# message is out: that happens when the wire is free. At most 50 can wait for
+# each wire, then the oldest one that isn't being sent is lost.
 #
 # Keep messages short. Before it goes on, send has to pack the message, and the
 # others on the wire wait meanwhile. At 32 steps per tick, a second is enough
-# for about 200 letters or 80 numbers in a list. A whole wire is much faster.
+# for about 200 letters (a to z) or 80 numbers in a list. A whole wire is much
+# faster, unless it has one of the network's own signals (see the README).
 def send(msg, to=None, wire="red"):
     st = _station(wire)
     to = _address(to)
@@ -178,11 +180,15 @@ def on_receive(f, name=None, wire="red"):
 #   answer = wait_receive("train", timeout=600)
 #   if answer is None: print("no answer in 10 seconds")
 #
-# After timeout ticks it gives None. timeout=0 doesn't wait. It listens from
-# the first call on: messages that come in between two calls wait in a queue of
-# 50. Each name has a queue that stays, so don't make up a new name for each
-# question: put a number in the message instead. It can't be used in a handler,
-# such as the function of on_receive.
+# After timeout ticks it gives None. If a handler is running at that moment, or
+# a message is being read, that is finished first. So it can take longer, and
+# still give that message. timeout=0 doesn't wait, so a loop with only that can
+# miss all messages: put a wait(1) in it, or use timeout=1.
+#
+# It listens from the first call on: messages that come in between two calls
+# wait in a queue of 50. Each name has a queue that stays, so don't make up a
+# new name for each question: put a number in the message instead. It can't be
+# used in a handler, such as the function of on_receive.
 def wait_receive(name=None, timeout=None, wire="red"):
     st = _station(wire)
     key = _address(name)

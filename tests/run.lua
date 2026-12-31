@@ -137,6 +137,18 @@ test("the examples compile", function()
     compiles(table.concat(lines, "\n") .. "\n", "std." .. name)
   end
   assert(n >= 3, n)
+  -- the lists of signals in the text and in the help
+  n = 0
+  for _, text in ipairs({ read("README.md"), (PROGRAMS.network.source:gsub("\n# *", " ")) }) do
+    for call in text:gmatch("use_signals%(%[.-%]%)") do
+      local w = world()
+      local p = w.build({ source = "from std.network import use_signals\n" .. call .. "\nprint('ok')\n", player = 1 })
+      w.tick(200)
+      assert(p.compile_error == nil and w.log(p):find("ok", 1, true), call .. ": " .. tostring(p.compile_error or p.vm.error or w.log(p)))
+      n = n + 1
+    end
+  end
+  assert(n >= 2, n .. " lists")
 end)
 
 -- Processors on one red and one green wire, like the radars of one channel make them. Each has its red and
@@ -740,6 +752,21 @@ test("too long messages of version 0.1.0 are left out", function()
     eq(text:find("str 4", 1, true) ~= nil, words <= 99997, words .. ": " .. text)
     eq(text:find("left out a message", 1, true) ~= nil, words > 99997, words .. ": " .. text)
     has(text, "str 2\nstill here")
+  end
+end)
+
+test("network: text with letters of more than one byte arrives", function()
+  for _, head in ipairs({ IMPORT, SHARED, ONE }) do
+    local src, want = head, {}
+    -- a letter of 2, 3 and 4 bytes at every place in a word
+    for i = 0, 3 do
+      want[#want + 1] = ("a"):rep(i) .. "\195\169\231\159\191\240\159\154\130!"
+      src = src .. "send('" .. want[#want] .. "')\n"
+    end
+    local t = network({ src, head .. "on_receive(lambda m: print(m, len(m)))\n" })
+    t.tick(head == ONE and 3000 or 1500)
+    for i, s in ipairs(want) do want[i] = s .. " " .. #s end
+    eq(t.log(2), table.concat(want, "\n"))
   end
 end)
 

@@ -83,20 +83,24 @@ is one. That is handy for a question that needs an answer:
 from std.network import send, wait_receive
 
 send({"from": "train", "item": "iron-plate"}, to="mall")
-answer = wait_receive("train", timeout=600)     # wait 10 seconds at most
+answer = wait_receive("train", timeout=600)     # wait 10 seconds
 if answer is None:
     print("The mall doesn't answer")
 else:
     print("The mall has", answer)
 ```
 
-- It starts to listen at the first call. From then on, messages that come in between two calls wait in a queue, so
-  none is missed. At most 50 can wait, then the oldest one is lost. Each name has its own queue, which stays until
-  the program restarts.
+- It starts to listen at the first call. From then on, messages that come in between two calls wait in a queue. At
+  most 50 can wait, then the oldest one is lost. Each name on each wire has its own queue, which stays until the
+  program restarts. Messages only come in while the program waits, see [Good to know](#good-to-know).
+- When the time is up, a handler that is running or a message that is being read is finished first. So
+  `wait_receive` can take longer than `timeout`, and can still give you that message. A long message can take
+  seconds.
 - An answer that comes after the timeout is not lost either: the next `wait_receive` gives it back. If you ask many
   questions, send a number with each one, and let the answer repeat it. Then you know which question it is for.
   Don't use a new name for each question: a program keeps every name it has listened to until it restarts.
-- `timeout=0` doesn't wait: it gives a message that is there already, or `None`.
+- `timeout=0` doesn't wait: it gives a message that is there already, or `None`. A loop that only does this can miss
+  all messages, because the program never waits. Put a `wait(1)` in the loop, or use `timeout=1`.
 - `None` always means that the time is up, because nobody can send it as a message.
 - You can't use it in a function that you give to `on_receive`, `on_timer` or another `on_` function, because those
   can't wait.
@@ -121,8 +125,9 @@ output.red["iron-plate"] = 250          # not part of the network: everyone can 
   network, without channels: one uses `"ABCDEFGHIJ"`, the other one `"KLMNOPQRST"`. No signal can be in both.
 - Nothing else can use the signals you choose. Write your own outputs one by one, as above:
   `output.red = ...` and `clear(output.red)` also remove the message.
-- You can also give a list of names, such as `["signal-red", "signal-green", ...]`.
-- Use 1 signal, or 6 or more. More signals are faster:
+- You can also give a list of names: `use_signals(["signal-red", "A", "B", "C", "D", "E"])`.
+- Use 1 signal, or 6 or more. More signals are faster. Long messages still get faster above 20 signals, but more
+  than 124 don't help:
 
 | Signals | `"hello"` | `{"iron-plate": 500, "note": "please hurry"}` |
 |---|---|---|
@@ -140,22 +145,27 @@ processors can listen on one signal.
 ### What you can send
 
 - Numbers, text, `True`, `False`, and lists, tuples and dicts of them. `None` can be in a list or dict, but not a
-  message of its own. There can be 100 lists, tuples and dicts inside each other.
-- Long messages are sent in parts, one after the other. One text can have 100,000 letters. With one signal, a whole
-  message can have about 16,000 whole numbers, or 130,000 letters in several texts.
+  message of its own. There can be 100 lists, tuples and dicts inside each other. To read such a message, a
+  processor needs about 100 of the 200 function calls that can be inside each other. A program that waits more than
+  80 calls deep can stop with an error then.
+- Long messages are sent in parts, one after the other. One text can have 100,000 bytes. Letters such as `é` take 2
+  bytes, and `矿` takes 3. A whole message can have almost 50,000 whole numbers, or 400,000 bytes in several texts.
+  With one signal, it can have about 16,000 whole numbers, or 130,000 bytes in several texts.
 - All signals of another wire: `send(input.green)`. They arrive as a dict, such as `{"iron-plate": 500}`. Use
   `msg.get("iron-plate", 0)` for a signal that may not be there. This is the fastest way to send many amounts.
-  After `use_signals` it is slower, because the signals are then sent in parts too.
+  After `use_signals` it is slower, because the signals are then sent in parts too. It is also slower if the wire
+  has one of the network's own signals: `signal-clock`, `signal-number-sign`, `signal-map-marker` or
+  `signal-hourglass`.
 
 ### Good to know
 
 - **Keep messages short.** `send` first packs the message, and your program and the others on the channel wait meanwhile.
-  With 32 steps per tick, a second is enough for about 200 letters or 80 numbers in a list. A text of 2,000 letters
-  takes 9 seconds. If it takes more than 20 seconds, the others stop waiting, and your processor can miss their
+  With 32 steps per tick, a second is enough for about 200 letters (a to z) or 80 numbers in a list. A text of 2,000
+  letters takes 9 seconds. If it takes more than 20 seconds, the others stop waiting, and your processor can miss their
   messages. A whole wire (`send(input.green)`) is much faster.
 - **You can send at any time.** A message waits until the wire is free. If two processors start together, both
-  try again a moment later. At most 50 messages can wait in one processor. Then the oldest one that isn't being
-  sent is lost.
+  try again a moment later. At most 50 messages can wait in a processor for each wire, with the one that is being
+  sent. Then the oldest one that isn't being sent is lost.
 - **A channel carries about one message a second**, for all its processors together. Long messages and slow
   receivers take more time. Use more channels if you need more.
 - **Nothing else can be on the network wire**, unless you choose the signals with `use_signals`. `send` also
