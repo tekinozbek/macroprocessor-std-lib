@@ -1,6 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.1
+Date: 2026-12-31
   Changes:
     - Messages no longer arrive later when a program listens to many names.
+  Bugfixes:
+    - A message of almost the longest size no longer stops the programs that receive it. send now
+      says that it is too long.
+    - The examples of use_signals with a list of names in the help and the README now work.
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.0
 Date: 2026-12-31
