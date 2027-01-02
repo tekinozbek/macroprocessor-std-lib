@@ -153,11 +153,20 @@ end)
 
 -- Processors on one red and one green wire, like the radars of one channel make them. Each has its red and
 -- green input and output on it. Signals on both wires come from combinators: t.noise(red, green).
-local function network(sources)
+-- plain: the code as Macroprocessor 1.4.2 and older make it, for tests that depend on the exact ticks. Newer
+-- versions make code that needs fewer steps. ("mixed": only for the first processor)
+local function network(sources, plain)
   local w = world()
+  local compiler = w.require("script.compiler")
+  local compile, optimize = compiler.compile, true
+  compiler.compile = function(source, resolve, opts)
+    if opts and not optimize then opts.optimize = false end
+    return compile(source, resolve, opts)
+  end
   local red, green = w.constant({}), w.constant({})
   local t = { w = w, p = {}, e = {} }
   for i, src in ipairs(sources) do
+    optimize = not plain or plain == "mixed" and i > 1
     local p, e = w.build({ source = src, player = 1 })
     assert(p.compile_error == nil, p.compile_error)
     for _, side in ipairs({ "input", "output" }) do
@@ -302,14 +311,15 @@ test("network: several functions for one name are called in order, and one added
   eq(t.log(2), "first\nfirst\nfirst\nfirst\nthird")
 end)
 
--- The steps are those of version 0.1.0. With more or fewer, programs that players have get another timing.
+-- The steps are those of version 0.1.0, without the optimizer of newer Macroprocessor versions. With more or
+-- fewer, programs that players have get another timing.
 test("network: programs with no function or one take the same steps as in 0.1.0", function()
   local w = world()
   local compiler, vm_mod = w.require("script.compiler"), w.require("script.vm")
   local function resolve(name) return "virtual:" .. name .. "@normal", { type = "virtual", name = name, quality = "normal" } end
   local host = { now = 0, tick = function() return 0 end, read = function() return 0 end, read_all = function() return {} end, resolve = resolve }
   local function steps(src)
-    local vm = vm_mod.new(assert(compiler.compile(PROGRAMS.network.source .. "\ndef take(m): pass\n" .. src .. "halt()\n", resolve)))
+    local vm = vm_mod.new(assert(compiler.compile(PROGRAMS.network.source .. "\ndef take(m): pass\n" .. src .. "halt()\n", resolve, { optimize = false })))
     local n = vm_mod.run(vm, host, 1e6)
     eq(vm.status, "halted", tostring(vm.error))
     return n
@@ -562,7 +572,7 @@ end)
 test("one signal: a receiver that calculates for a long time in the middle loses nothing", function()
   for _, wait in ipairs({ 60, 63, 66, 69, 90 }) do
     local t = network({ ONE .. "send('hello world')\nsend('next')\n",
-      ONE_GET .. "for i in range(3):\n    wait(" .. wait .. ")\n    for k in range(1000): pass\n", ONE_GET })
+      ONE_GET .. "for i in range(3):\n    wait(" .. wait .. ")\n    for k in range(1000): pass\n", ONE_GET }, true)
     t.tick(6000)
     eq(t.log(2), "'hello world'\n'next'", "wait " .. wait)
     eq(t.log(3), "'hello world'\n'next'", "wait " .. wait)
@@ -831,7 +841,13 @@ test("whole wires, long messages and the answers of receivers have not changed",
   local SIX = "from std.network import send, on_receive, use_signals\nuse_signals(['signal-red', 'A', 'B', 'C', 'D', 'E'])\n"
   local MALL = "on_receive(lambda m: print(sorted(m.items()) if type(m) == 'dict' else m), name='mall')\n"
   local function check(sources, green, ticks, message, want)
-    local t = network(sources)
+    for _, plain in ipairs({ "mixed", false }) do -- the message arrives with other steps too
+      local t = network(sources, plain)
+      t.noise({}, green)
+      t.tick(ticks)
+      eq(t.log(2), message, tostring(plain))
+    end
+    local t = network(sources, true)
     t.noise({}, green)
     local seen, last = {}, "nothing"
     for _ = 1, ticks do
